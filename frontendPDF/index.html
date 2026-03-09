@@ -1,0 +1,214 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PDF Processing Tool</title>
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+
+  <div class="container">
+    <h1>📄 PDF Processing Tool</h1>
+
+    <p class="description">
+      Upload a PDF file and enter a loan number keyword.
+      The system will extract data and generate downloadable short url.
+    </p>
+
+    <form id="uploadForm">
+
+      <label class="file-label">
+        <input type="file" id="file" accept="application/pdf" required />
+        <span id="fileText">Select PDF File</span>
+      </label>
+
+      
+      <input 
+        type="text" 
+        id="word" 
+        placeholder="Enter keyword (e.g. loan No:)" 
+        required 
+      />
+
+     
+      <button type="submit">Process PDF</button>
+
+      
+      <div id="loader" class="loader hidden"></div>
+
+    </form>
+
+
+    <div id="resultBox" class="result hidden">
+      <p id="resultMessage"></p>
+    </div>
+
+    <hr class="divider" />
+
+    <h2>Check Job Status / Download</h2>
+
+    <div class="job-section">
+      <input
+        type="text"
+        id="jobIdInput"
+        placeholder="Enter Job ID"
+      />
+      <div class="job-buttons">
+        <button id="checkStatusBtn">Check Status</button>
+        <button id="downloadBtn" class="download-btn">Download</button>
+      </div>
+      <div id="jobResultBox" class="result hidden">
+        <p id="jobResultMessage"></p>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+  const form = document.getElementById('uploadForm');
+  const fileInput = document.getElementById('file');
+  const wordInput = document.getElementById('word');
+  const fileText = document.getElementById('fileText');
+  const loader = document.getElementById('loader');
+  const resultBox = document.getElementById('resultBox');
+  const resultMessage = document.getElementById('resultMessage');
+  const fileLabel = document.querySelector('.file-label');
+
+  const BASE_URL = 'http://localhost:6789';
+
+  // Show selected file name
+  fileInput.addEventListener('change', () => {
+
+    if (fileInput.files.length === 0) return;
+
+    const file = fileInput.files[0];
+    const sizeMB = file.size / (1024 * 1024);
+
+    fileText.textContent = `📄 ${file.name}`;
+
+    fileLabel.style.borderColor = "#16a34a";
+    fileLabel.style.background = "#ecfdf5";
+
+    if (sizeMB > 300) {
+      alert("⚠ Large file detected. Processing may take time.");
+    }
+  });
+
+  // Poll job status until completed or failed
+  async function pollStatus(jobId) {
+    const res = await fetch(`${BASE_URL}/api/status/${jobId}`);
+    const data = await res.json();
+
+    if (data.status === 'completed') {
+      return data;
+    } else if (data.status === 'failed') {
+      throw new Error(data.message || 'Processing failed.');
+    }
+
+    // Still processing — wait 3s and poll again
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    return pollStatus(jobId);
+  }
+
+  // Download file by jobId
+  function downloadFile(jobId) {
+    const a = document.createElement('a');
+    a.href = `${BASE_URL}/api/download/${jobId}`;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  // Submit handler
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    loader.classList.remove('hidden');
+    resultBox.classList.add('hidden');
+    resultBox.classList.remove('success', 'error');
+
+    const formData = new FormData();
+    formData.append('file', fileInput.files[0]);
+    formData.append('word', wordInput.value);
+
+    try {
+      // Step 1: Submit and get jobId
+      const res = await fetch(`${BASE_URL}/api/pdf`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+
+      if (!data.jobId) {
+        throw new Error(data.message || 'No job ID received.');
+      }
+
+      // Show jobId immediately
+      loader.classList.add('hidden');
+      resultBox.classList.remove('hidden');
+      resultBox.classList.add('success');
+      resultMessage.textContent = `Job ID: ${data.jobId}`;
+
+      // Auto-fill in the manual section
+      jobIdInput.value = data.jobId;
+
+    } catch (error) {
+      loader.classList.add('hidden');
+      resultBox.classList.remove('hidden');
+      resultBox.classList.remove('success');
+      resultBox.classList.add('error');
+      resultMessage.textContent = error.message || "Server error. Please try again.";
+    }
+
+    fileInput.value = '';
+    wordInput.value = '';
+  });
+
+  // Job ID section
+  const jobIdInput = document.getElementById('jobIdInput');
+  const checkStatusBtn = document.getElementById('checkStatusBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const jobResultBox = document.getElementById('jobResultBox');
+  const jobResultMessage = document.getElementById('jobResultMessage');
+
+  checkStatusBtn.addEventListener('click', async () => {
+    const jobId = jobIdInput.value.trim();
+    if (!jobId) return;
+
+    jobResultBox.classList.remove('hidden', 'success', 'error');
+
+    try {
+      const res = await fetch(`${BASE_URL}/api/status/${jobId}`);
+      const data = await res.json();
+
+      jobResultBox.classList.remove('hidden');
+
+      if (data.status === 'completed') {
+        jobResultBox.classList.add('success');
+        jobResultMessage.textContent = '✅ Job completed. You can download the file.';
+      } else if (data.status === 'failed') {
+        jobResultBox.classList.add('error');
+        jobResultMessage.textContent = data.message || '❌ Job failed.';
+      } else {
+        jobResultBox.classList.add('success');
+        jobResultMessage.textContent = `⏳ Status: ${data.status}`;
+      }
+    } catch (error) {
+      jobResultBox.classList.remove('hidden');
+      jobResultBox.classList.add('error');
+      jobResultMessage.textContent = 'Failed to check status.';
+    }
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    const jobId = jobIdInput.value.trim();
+    if (!jobId) return;
+    downloadFile(jobId);
+  });
+</script>
+
+</body>
+</html>
